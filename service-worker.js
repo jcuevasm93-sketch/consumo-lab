@@ -1,4 +1,4 @@
-const CACHE_NAME = 'consumo-lab-v11';
+const CACHE_NAME = 'consumo-lab-v12';
 const ARCHIVOS_LOCALES = [
   './',
   './index.html',
