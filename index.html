@@ -130,12 +130,13 @@
     .divisor-tarjeta { height: 1px; background: #e2e8f0; width: 100%; }
     .fila-badges-sap { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
     .pill-sap { background: #e0f2fe; color: #0369a1; font-size: 0.8rem; font-weight: 700; padding: 4px 10px; border-radius: 10px; }
+    .pill-regla { background: #dcfce7; color: #166534; border: 1px solid #86efac; font-size: 0.8rem; font-weight: 700; padding: 4px 10px; border-radius: 10px; }
     .btn-lote-manual {
       background: none; border: 1px dashed #94a3b8; color: #475569; border-radius: 8px;
       padding: 5px 10px; font-size: 0.8rem; font-weight: 600; margin-top: 6px; cursor: pointer;
     }
 
-    .control-cantidad { display: flex; align-items: center; justify-content: center; gap: 16px; margin: 16px 0; }
+    .control-cantidad { display: flex; align-items: center; justify-content: center; gap: 16px; margin: 14px 0 8px 0; }
     .btn-ajuste {
       width: 72px; height: 72px; border-radius: 16px; border: none;
       background: #e2e8f0; color: #0f172a; font-size: 2.2rem; font-weight: bold;
@@ -143,8 +144,14 @@
     }
     .btn-ajuste:active { background: #cbd5e1; }
     .input-cantidad {
-      width: 120px; height: 72px; text-align: center; font-size: 2.2rem; font-weight: bold;
+      width: 136px; height: 72px; text-align: center; font-size: 2rem; font-weight: bold;
       border: 2px solid #94a3b8; border-radius: 16px; color: #0f172a;
+    }
+    .input-cantidad::placeholder { font-size: 1.15rem; font-weight: 500; color: #94a3b8; }
+    .preview-conversion {
+      margin-top: 6px; padding: 8px 14px; border-radius: 12px;
+      background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534;
+      font-size: 0.92rem; font-weight: 700; text-align: center;
     }
 
     .btn-guardar {
@@ -189,6 +196,11 @@
       padding: 4px 10px; border-radius: 12px; white-space: nowrap;
     }
     .item-lote { font-size: 0.86rem; color: #475569; }
+    .item-sap-equiv {
+      font-size: 0.82rem; font-weight: 700; color: #166534;
+      background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px;
+      padding: 4px 8px; width: fit-content;
+    }
     .item-controles { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid #f1f5f9; padding-top: 10px; }
     .item-qty-box { display: flex; align-items: center; gap: 10px; }
     .btn-mini-qty {
@@ -197,7 +209,7 @@
     }
     .btn-mini-qty:active { background: #cbd5e1; }
     .valor-qty-lista {
-      min-width: 54px; text-align: center; font-size: 1.25rem; font-weight: 800;
+      min-width: 60px; text-align: center; font-size: 1.2rem; font-weight: 800;
       color: #0f172a; background: #f8fafc; border: 1.5px solid #cbd5e1;
       border-radius: 10px; padding: 8px 10px; cursor: pointer;
     }
@@ -343,18 +355,20 @@
         <div class="fila-badges-sap">
           <span id="badge-almacen" class="pill-sap" style="display:none;">Almacén: ---</span>
           <span id="badge-unidad" class="pill-sap" onclick="editarUnidadManual()">Unidad: PZA ✎</span>
+          <span id="badge-regla-sap" class="pill-regla" style="display:none;"></span>
         </div>
         <button class="btn-lote-manual" onclick="editarLoteManual()">Editar lote</button>
       </div>
     </div>
 
     <div class="centro-accion">
-      <label id="label-cantidad" style="font-weight: 700; color: #475569; margin-bottom: 8px;">CANTIDAD TOMADA</label>
+      <label id="label-cantidad" style="font-weight: 700; color: #475569; margin-bottom: 4px;">CANTIDAD TOMADA</label>
       <div class="control-cantidad">
         <button class="btn-ajuste" onclick="ajustarCantidad(-1)">−</button>
-        <input type="number" id="input-cantidad" class="input-cantidad" value="1" min="0.01" step="any" inputmode="decimal">
+        <input type="number" id="input-cantidad" class="input-cantidad" value="1" min="0.01" step="any" inputmode="decimal" oninput="actualizarPreviewConversion()">
         <button class="btn-ajuste" onclick="ajustarCantidad(1)">+</button>
       </div>
+      <div id="preview-conversion" class="preview-conversion" style="display:none;"></div>
     </div>
 
     <div>
@@ -394,10 +408,40 @@
       { nombre: 'Angel', iniciales: 'AN', color: '#1e293b' }
     ];
 
+    // Catálogo de conversión: captura del analista -> salida SAP al exportar Excel
+    const CONVERSIONES_SAP = {
+      // Agares: Gramos -> KG (÷ 1000)
+      'OLXXX1004': { captura: 'Gramos', factor: 0.001, unidadSAP: 'KG', esPeso: true },
+      'OLXXX1006': { captura: 'Gramos', factor: 0.001, unidadSAP: 'KG', esPeso: true },
+      'OLXXX1013': { captura: 'Gramos', factor: 0.001, unidadSAP: 'KG', esPeso: true },
+      // Bolsa -> L
+      'OLXXX1007': { captura: 'Bolsa', factor: 3, unidadSAP: 'L' },
+      'OLXXX1014': { captura: 'Bolsa', factor: 3, unidadSAP: 'L' },
+      // Bolsa -> PZA
+      'OLXXX4006': { captura: 'Bolsa', factor: 100, unidadSAP: 'PZA' },
+      // Paquete -> PZA
+      'OLXXX1011': { captura: 'Paquete', factor: 25, unidadSAP: 'PZA' },
+      'OLXXX4335': { captura: 'Paquete', factor: 4, unidadSAP: 'PZA' },
+      'OLXXX4336': { captura: 'Paquete', factor: 4, unidadSAP: 'PZA' },
+      'OLXXX6004': { captura: 'Paquete', factor: 25, unidadSAP: 'PZA' },
+      'OLXXX6006': { captura: 'Paquete', factor: 25, unidadSAP: 'PZA' },
+      'OLXXX6007': { captura: 'Paquete', factor: 25, unidadSAP: 'PZA' },
+      'OLXXX6008': { captura: 'Paquete', factor: 25, unidadSAP: 'PZA' },
+      'OLXXX6009': { captura: 'Paquete', factor: 25, unidadSAP: 'PZA' },
+      // Caja -> PZA
+      'OLXXX6005': { captura: 'Caja', factor: 96, unidadSAP: 'PZA' },
+      'OLXXX6010': { captura: 'Caja', factor: 96, unidadSAP: 'PZA' },
+      'OLXXX8004': { captura: 'Caja', factor: 60, unidadSAP: 'PZA' },
+      'UFUXX2710': { captura: 'Caja', factor: 150, unidadSAP: 'PZA' },
+      // Rollo -> PZA
+      'KXEXP9040': { captura: 'Rollo', factor: 5000, unidadSAP: 'PZA' }
+    };
+
     let analistaActual = '';
     let materialActual = '';
     let loteActual = '';
     let unidadActual = 'PZA';
+    let reglaActual = null;
 
     let streamCamara = null;
     let intervaloEscaneo = null;
@@ -417,6 +461,32 @@
 
     renderizarBotonesAnalistas();
     actualizarInterfaz();
+
+    function obtenerReglaConversion(codigo) {
+      const clave = String(codigo || '').trim().toUpperCase();
+      return CONVERSIONES_SAP[clave] || null;
+    }
+
+    function redondearPrecision(valor) {
+      const num = Number(valor);
+      if (!isFinite(num)) return 0;
+      return parseFloat(num.toFixed(6));
+    }
+
+    function calcularSalidaSAP(reg) {
+      const cantCapturada = Number(reg.Cantidad) || 0;
+      if (reg.Convertido === true) {
+        const factor = Number(reg.Factor_SAP) || 1;
+        return {
+          cantidad: redondearPrecision(cantCapturada * factor),
+          unidad: String(reg.Unidad_SAP || reg.Unidad || 'PZA').toUpperCase()
+        };
+      }
+      return {
+        cantidad: redondearPrecision(cantCapturada),
+        unidad: String(reg.Unidad || 'PZA').toUpperCase()
+      };
+    }
 
     function calcularDatosSAP(lote) {
       const loteMayus = (lote || '').toUpperCase();
@@ -557,7 +627,7 @@
         intervaloEscaneo = setInterval(async () => {
           if (escaneoProcesado || !video.videoWidth || !video.videoHeight) return;
 
-          // 1. Motor Nativo (idéntico a la versión que funcionó inicialmente)
+          // 1. Motor Nativo
           if (detectorNativo) {
             try {
               const codigos = await detectorNativo.detect(video);
@@ -572,7 +642,7 @@
             }
           }
 
-          // 2. Respaldo pasivo por Canvas (no toca ni detiene <video>)
+          // 2. Respaldo pasivo por Canvas (no interfiere con <video>)
           if (!detectorNativo && typeof jsQR === 'function' && !escaneoProcesado) {
             try {
               const ancho = Math.min(video.videoWidth, 960);
@@ -683,7 +753,7 @@
       // Posición 0 (1ro): Lote | Posición 2 (3ro): Código Material | Posición 8 / último: Unidad
       if (partes.length >= 3) {
         loteActual = partes[0].trim() || 'N/A';
-        materialActual = partes[2].trim() || 'SIN_CODIGO';
+        materialActual = (partes[2].trim() || 'SIN_CODIGO').toUpperCase();
 
         if (partes.length >= 9 && partes[8].trim() !== '') {
           unidadActual = partes[8].trim().toUpperCase();
@@ -692,21 +762,45 @@
           unidadActual = /^[A-ZÁÉÍÓÚÑ]{1,8}$/.test(ultima) ? ultima : 'PZA';
         }
       } else {
-        materialActual = texto;
+        materialActual = texto.toUpperCase();
         loteActual = 'N/A';
         unidadActual = 'PZA';
       }
 
+      reglaActual = obtenerReglaConversion(materialActual);
+      const input = document.getElementById('input-cantidad');
+      if (reglaActual && reglaActual.esPeso) {
+        input.value = '';
+        input.placeholder = 'Ej. 23.5';
+      } else {
+        input.value = '1';
+        input.placeholder = '';
+      }
+
       actualizarVistaCantidad();
-      document.getElementById('input-cantidad').value = '1';
       cambiarPantalla('pantalla-cantidad');
     }
 
     function actualizarVistaCantidad() {
       document.getElementById('texto-material').textContent = materialActual;
       document.getElementById('texto-lote').textContent = loteActual;
-      document.getElementById('badge-unidad').textContent = `Unidad: ${unidadActual} ✎`;
-      document.getElementById('label-cantidad').textContent = `CANTIDAD TOMADA (${unidadActual})`;
+
+      const badgeUnidad = document.getElementById('badge-unidad');
+      const badgeRegla = document.getElementById('badge-regla-sap');
+      const labelCantidad = document.getElementById('label-cantidad');
+
+      if (reglaActual) {
+        badgeUnidad.textContent = `Captura: ${reglaActual.captura}`;
+        badgeRegla.style.display = 'inline-block';
+        badgeRegla.textContent = reglaActual.esPeso
+          ? `SAP: ${reglaActual.unidadSAP} (÷ 1000)`
+          : `1 ${reglaActual.captura} = ${reglaActual.factor} ${reglaActual.unidadSAP}`;
+        labelCantidad.textContent = `CANTIDAD TOMADA (${reglaActual.captura.toUpperCase()})`;
+      } else {
+        badgeUnidad.textContent = `Unidad: ${unidadActual} ✎`;
+        badgeRegla.style.display = 'none';
+        labelCantidad.textContent = `CANTIDAD TOMADA (${unidadActual})`;
+      }
 
       const sap = calcularDatosSAP(loteActual);
       const badgeAlmacen = document.getElementById('badge-almacen');
@@ -716,6 +810,28 @@
       } else {
         badgeAlmacen.style.display = 'none';
       }
+
+      actualizarPreviewConversion();
+    }
+
+    function actualizarPreviewConversion() {
+      const previewEl = document.getElementById('preview-conversion');
+      if (!reglaActual) {
+        previewEl.style.display = 'none';
+        return;
+      }
+
+      previewEl.style.display = 'block';
+      const val = parseFloat(document.getElementById('input-cantidad').value);
+      if (isNaN(val) || val <= 0) {
+        previewEl.textContent = reglaActual.esPeso
+          ? 'Ingresa el peso en gramos (ej. 23.5)'
+          : `Ingresa la cantidad en ${reglaActual.captura.toLowerCase()}`;
+        return;
+      }
+
+      const convertido = redondearPrecision(val * reglaActual.factor);
+      previewEl.textContent = `→ En SAP se exportará como: ${convertido} ${reglaActual.unidadSAP}`;
     }
 
     function editarLoteManual() {
@@ -728,6 +844,10 @@
     }
 
     function editarUnidadManual() {
+      if (reglaActual) {
+        mostrarToast(`Unidad fija: ${reglaActual.captura} → ${reglaActual.unidadSAP} en SAP`);
+        return;
+      }
       const nueva = prompt('Unidad de medida (ej. PZA, KG, L, CAJA):', unidadActual);
       if (nueva !== null && nueva.trim() !== '') {
         unidadActual = nueva.trim().toUpperCase();
@@ -745,15 +865,28 @@
 
     function ajustarCantidad(delta) {
       const input = document.getElementById('input-cantidad');
-      let actual = parseFloat(input.value) || 0;
-      let nuevo = Math.max(1, actual + delta);
-      input.value = nuevo;
+      const actual = parseFloat(input.value) || 0;
+      let nuevo = parseFloat((actual + delta).toFixed(4));
+
+      if (reglaActual && reglaActual.esPeso) {
+        input.value = nuevo > 0 ? nuevo : '';
+      } else {
+        if (delta < 0 && actual <= 1) {
+          nuevo = actual > 0 ? actual : 1;
+        } else if (nuevo < 1) {
+          nuevo = 1;
+        }
+        input.value = nuevo;
+      }
+      actualizarPreviewConversion();
     }
 
     function guardarRegistro() {
       const cantidadVal = parseFloat(document.getElementById('input-cantidad').value);
       if (!materialActual || isNaN(cantidadVal) || cantidadVal <= 0) {
-        alert('Ingresa una cantidad válida mayor a 0.');
+        alert(reglaActual && reglaActual.esPeso
+          ? 'Ingresa el peso en gramos mayor a 0.'
+          : 'Ingresa una cantidad válida mayor a 0.');
         return;
       }
 
@@ -768,8 +901,11 @@
         Analista: analistaActual || 'Sin asignar',
         Codigo_Material: materialActual,
         Lote_Interno: loteActual,
-        Cantidad: cantidadVal,
-        Unidad: unidadActual || 'PZA'
+        Cantidad: redondearPrecision(cantidadVal),
+        Unidad: reglaActual ? reglaActual.captura : (unidadActual || 'PZA'),
+        Convertido: Boolean(reglaActual),
+        Factor_SAP: reglaActual ? reglaActual.factor : 1,
+        Unidad_SAP: reglaActual ? reglaActual.unidadSAP : (unidadActual || 'PZA')
       };
 
       const registros = obtenerRegistros(STORAGE_KEY);
@@ -779,6 +915,7 @@
       materialActual = '';
       loteActual = '';
       unidadActual = 'PZA';
+      reglaActual = null;
       actualizarInterfaz();
       cambiarPantalla('pantalla-inicio');
       mostrarBannerDeshacer(nuevoRegistro);
@@ -790,7 +927,13 @@
       ultimoRegistroGuardado = registro;
       segundosRestantesDeshacer = 15;
 
-      document.getElementById('deshacer-detalle').textContent = `${registro.Codigo_Material} — Cant: ${registro.Cantidad} ${registro.Unidad || ''}`;
+      let detalle = `${registro.Codigo_Material} — ${registro.Cantidad} ${registro.Unidad || ''}`;
+      if (registro.Convertido === true) {
+        const salida = calcularSalidaSAP(registro);
+        detalle += ` (SAP: ${salida.cantidad} ${salida.unidad})`;
+      }
+
+      document.getElementById('deshacer-detalle').textContent = detalle;
       document.getElementById('deshacer-tiempo').textContent = `Disponible por ${segundosRestantesDeshacer}s`;
       document.getElementById('banner-deshacer').classList.add('visible');
 
@@ -825,10 +968,25 @@
 
       materialActual = reg.Codigo_Material;
       loteActual = reg.Lote_Interno;
-      unidadActual = reg.Unidad || 'PZA';
 
+      if (reg.Convertido === true) {
+        const esPeso = String(reg.Unidad || '').toLowerCase() === 'gramos';
+        reglaActual = {
+          captura: reg.Unidad || 'Paquete',
+          factor: Number(reg.Factor_SAP) || 1,
+          unidadSAP: reg.Unidad_SAP || 'PZA',
+          esPeso
+        };
+        unidadActual = reglaActual.unidadSAP;
+      } else {
+        reglaActual = null;
+        unidadActual = reg.Unidad || 'PZA';
+      }
+
+      const input = document.getElementById('input-cantidad');
+      input.value = reg.Cantidad;
+      input.placeholder = reglaActual && reglaActual.esPeso ? 'Ej. 23.5' : '';
       actualizarVistaCantidad();
-      document.getElementById('input-cantidad').value = reg.Cantidad;
 
       cambiarPantalla('pantalla-cantidad');
       mostrarToast('Registro revertido: corrige la cantidad');
@@ -857,6 +1015,16 @@
       [...registros].reverse().forEach((reg, idxRev) => {
         const idxReal = registros.length - 1 - idxRev;
         const sap = calcularDatosSAP(reg.Lote_Interno);
+        let htmlEquiv = '';
+
+        if (reg.Convertido === true) {
+          const salida = calcularSalidaSAP(reg);
+          const formulaTexto = String(reg.Unidad || '').toLowerCase() === 'gramos'
+            ? `${reg.Cantidad} g ÷ 1000`
+            : `${reg.Cantidad} ${reg.Unidad} × ${reg.Factor_SAP}`;
+          htmlEquiv = `<div class="item-sap-equiv">→ SAP: ${salida.cantidad} ${salida.unidad} (${formulaTexto})</div>`;
+        }
+
         const tarjeta = document.createElement('div');
         tarjeta.className = 'item-registro';
         tarjeta.innerHTML = `
@@ -865,6 +1033,7 @@
             <span class="item-tag-analista">${reg.Analista || 'N/A'} · ${reg.Hora}</span>
           </div>
           <div class="item-lote">Lote: <strong>${reg.Lote_Interno}</strong> ${sap.almacen ? `· Alm: <strong>${sap.almacen}</strong>` : ''} · (${reg.Unidad || 'PZA'})</div>
+          ${htmlEquiv}
           <div class="item-controles">
             <div class="item-qty-box">
               <button class="btn-mini-qty" onclick="modificarCantidadLista(${idxReal}, -1)">−</button>
@@ -880,9 +1049,21 @@
 
     function modificarCantidadLista(indice, delta) {
       const registros = obtenerRegistros(STORAGE_KEY);
-      if (!registros[indice]) return;
-      const nuevaCant = Math.max(1, (parseFloat(registros[indice].Cantidad) || 1) + delta);
-      registros[indice].Cantidad = nuevaCant;
+      const reg = registros[indice];
+      if (!reg) return;
+
+      const actual = parseFloat(reg.Cantidad) || 0;
+      const esPeso = reg.Convertido === true && String(reg.Unidad || '').toLowerCase() === 'gramos';
+      let nuevaCant = parseFloat((actual + delta).toFixed(4));
+
+      if (esPeso) {
+        if (nuevaCant <= 0) return;
+      } else {
+        if (delta < 0 && actual <= 1) return;
+        nuevaCant = Math.max(1, nuevaCant);
+      }
+
+      reg.Cantidad = nuevaCant;
       localStorage.setItem(STORAGE_KEY, JSON.stringify(registros));
       renderizarListaRegistros();
       actualizarInterfaz();
@@ -890,12 +1071,14 @@
 
     function editarCantidadDirectaLista(indice) {
       const registros = obtenerRegistros(STORAGE_KEY);
-      if (!registros[indice]) return;
-      const entrada = prompt(`Nueva cantidad para ${registros[indice].Codigo_Material}:`, registros[indice].Cantidad);
+      const reg = registros[indice];
+      if (!reg) return;
+
+      const entrada = prompt(`Nueva cantidad (${reg.Unidad || 'PZA'}) para ${reg.Codigo_Material}:`, reg.Cantidad);
       if (entrada === null) return;
       const num = parseFloat(entrada);
       if (!isNaN(num) && num > 0) {
-        registros[indice].Cantidad = num;
+        reg.Cantidad = redondearPrecision(num);
         localStorage.setItem(STORAGE_KEY, JSON.stringify(registros));
         renderizarListaRegistros();
         actualizarInterfaz();
@@ -907,7 +1090,7 @@
     function eliminarRegistroLista(indice) {
       const registros = obtenerRegistros(STORAGE_KEY);
       if (!registros[indice]) return;
-      if (confirm(`¿Eliminar el consumo de ${registros[indice].Codigo_Material} (${registros[indice].Cantidad})?`)) {
+      if (confirm(`¿Eliminar el consumo de ${registros[indice].Codigo_Material} (${registros[indice].Cantidad} ${registros[indice].Unidad || ''})?`)) {
         registros.splice(indice, 1);
         localStorage.setItem(STORAGE_KEY, JSON.stringify(registros));
         renderizarListaRegistros();
@@ -928,8 +1111,8 @@
         : 'Enviar corte por Bluetooth';
       
       document.getElementById('modal-mensaje').textContent = esRespaldo
-        ? `Se volverán a enviar los ${lista.length} registros del corte anterior por Bluetooth.`
-        : `Se exportarán ${lista.length} registros por Bluetooth y la memoria del celular volverá a 0.`;
+        ? `Se volverán a enviar los ${lista.length} registros del corte anterior por Bluetooth (ya convertidos a unidad SAP).`
+        : `Se exportarán ${lista.length} registros convertidos a unidad SAP por Bluetooth y la memoria del celular volverá a 0.`;
 
       document.getElementById('btn-confirmar-envio').textContent = esRespaldo
         ? 'Reenviar por Bluetooth'
@@ -1004,10 +1187,11 @@
 
       const filas = registros.map(r => {
         const sap = calcularDatosSAP(r.Lote_Interno);
+        const salida = calcularSalidaSAP(r);
         return [
           String(r.Codigo_Material || ''),
-          Number(r.Cantidad),
-          String(r.Unidad || 'PZA'),
+          salida.cantidad,
+          salida.unidad,
           sap.almacen,
           sap.centroCostos,
           sap.cuenta,
